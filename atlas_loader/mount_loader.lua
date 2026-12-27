@@ -1,4 +1,5 @@
 local listener = require "atlas_loader.listener"
+local archive = require "atlas_loader.archive_download"
 
 local M = {}
 
@@ -36,7 +37,7 @@ M.EVENTS = {
 M.events = listener.create()
 M.external_key = "external_data" ---Key for saving file in indexDB. Defualt "external_data"
 M.use_html_loader = false        ---Allow use of html loader extention to display progress on screen
-M.attempt_count = 50             ---Attempts count for loading mount
+M.attempt_count = 2              ---Retries after the initial GET. Set to 0 to disable retries.
 
 ---@class atlas_mount
 ---@field name string|hash
@@ -67,20 +68,6 @@ M.attempt_count = 50             ---Attempts count for loading mount
 ---@field processing boolean
 ---@field loaded boolean
 ---@field priority number
-
----Check if the data already mounted
----@param data atlas_mount_data
----@param mounts atlas_mount[]|nil
----@return boolean
-local function is_in_mount(data, mounts)
-    mounts = mounts or liveupdate.get_mounts()
-    for key, mount in pairs(mounts) do
-        if is_mount_name_equal(mount.name, data.file_name) then
-            return true
-        end
-    end
-    return false
-end
 
 ---Return data
 ---@param mount_key hash
@@ -197,40 +184,22 @@ local function on_error(file_data, error)
     check_for_complete()
 end
 
----Mount data
+---Request data once per file, including while waiting for a retry.
 ---@param data atlas_file
----@param save_path string
-local function on_file_received(data, save_path)
-    liveupdate.add_mount(data.file_name, PREFIX .. save_path, data.priority, function(self, name, uri, priority)
+local function request_data(data)
+    -- Retrying one key also retries every alias left by the failed transfer.
+    -- Keep completion pending until all of them receive their result.
+    for _, mount in pairs(data.mounts) do mount.processing = true end
+    local path = sys.get_save_file(M.external_key, data.file_name)
+    archive.fetch(data, path, function(ok, reason)
+        if not ok then return on_error(data, reason) end
         data.processing = false
         data.loaded = true
-        for key, mount in pairs(data.mounts) do
+        for _, mount in pairs(data.mounts) do
+            mount.old_mount_using = false
             mount_loaded(mount)
         end
-    end)
-end
-
----Request data
----@param data atlas_file
----@param attempt number|nil
-local function request_data(data, attempt)
-    attempt = attempt or 1
-    -- global used here to workaround this issue until it will be fixed in the engine:
-    -- https://github.com/defold/defold/pull/8906/files#r1729148892
-    ---TODO: add info about loading
-    _G.atlas_loader_save_path = sys.get_save_file(M.external_key, data.file_name)
-    http.request(data.path_to_file .. data.file_name, "GET", function(self, id, response)
-        if (response.status == 200 or response.status == 304) and response.error == nil then
-            on_file_received(data, response.path)
-        elseif response.status >= 400 or response.status == 0 or response.error ~= nil then
-            if attempt <= M.attempt_count then
-                attempt = attempt + 1
-                request_data(data, attempt)
-            else
-                on_error(data, response.error)
-            end
-        end
-    end, {}, nil, {path = _G.atlas_loader_save_path})
+    end, {retries = M.attempt_count})
 end
 
 ---Return max priority
@@ -303,7 +272,7 @@ function M.load(info)
     else
         ---@type atlas_mount[]
         local mounts = liveupdate.get_mounts()
-        if is_in_mount(data, mounts) then
+        if archive.mounted(data.file_name, mounts) then
             mount_loaded(data)
         else
             local file_data = get_file(data)
