@@ -67,7 +67,7 @@ M.attempt_count = 2              ---Retries after the initial GET. Set to 0 to d
 ---@field mounts table<hash, atlas_mount_data>
 ---@field processing boolean
 ---@field loaded boolean
----@field priority number
+---@field priority number|nil
 
 ---Return data
 ---@param mount_key hash
@@ -105,8 +105,7 @@ local function get_file(mount)
             mounts = {[mount.mount_key] = mount},
             file_name = mount.file_name,
             path_to_file = "./",
-            processing = false,
-            priority = 0
+            processing = false
         }
         atlas_files[h_name] = data
         return data
@@ -152,6 +151,7 @@ end
 local function mount_loaded(data)
     data.loaded = true
     data.processing = false
+    data.old_mount_using = false
     for key, url in pairs(data.proxies) do
         msg.post(url, CHECK_PROXY_STATE)
     end
@@ -162,7 +162,8 @@ end
 ---Handle error
 ---@param file_data atlas_file
 ---@param error string
-local function on_error(file_data, error)
+---@param may_reconnect boolean|nil
+local function on_error(file_data, error, may_reconnect)
     file_data.loaded = false
     file_data.processing = false
     for key, mount in pairs(file_data.mounts) do
@@ -176,7 +177,9 @@ local function on_error(file_data, error)
         else
             add_progress(PROGRESS_FILE_ERROR)
         end
-        M.events.trigger(M.EVENTS.DATA_NOT_LOADED, {mount_key = mount.mount_key, error = tostring(error)})
+        M.events.trigger(M.EVENTS.DATA_NOT_LOADED, {
+            mount_key = mount.mount_key, error = tostring(error), may_reconnect = may_reconnect == true
+        })
     end
     if M.use_html_loader and html_loader then
         html_loader.set_text("Loading error")
@@ -191,12 +194,11 @@ local function request_data(data)
     -- Keep completion pending until all of them receive their result.
     for _, mount in pairs(data.mounts) do mount.processing = true end
     local path = sys.get_save_file(M.external_key, data.file_name)
-    archive.fetch(data, path, function(ok, reason)
-        if not ok then return on_error(data, reason) end
+    archive.fetch(data, path, function(ok, reason, may_reconnect)
+        if not ok then return on_error(data, reason, may_reconnect) end
         data.processing = false
         data.loaded = true
         for _, mount in pairs(data.mounts) do
-            mount.old_mount_using = false
             mount_loaded(mount)
         end
     end, {retries = M.attempt_count})
@@ -280,9 +282,9 @@ function M.load(info)
                 data.priority = file_data.priority
                 mount_loaded(data)
             elseif not file_data.processing then
-                if not info.priority then
-                    data.priority = get_max_priority(mounts)
-                end
+                -- A retry is still the same ZIP. Preserve its place relative
+                -- to other packs that may have started while it was waiting.
+                data.priority = info.priority or file_data.priority or get_max_priority(mounts)
                 if data.priority > max_priority then
                     max_priority = data.priority
                 end

@@ -36,11 +36,24 @@ function M.mount(filename, path, priority, done)
     if status ~= nil and status ~= liveupdate.LIVEUPDATE_OK then finish(status) end
 end
 
+-- Defold can start an IndexedDB sync when its HTTP temporary file closes,
+-- before the ZIP is renamed. Queue a sync of the final path as well, even
+-- when this is the last file written before the player closes the tab.
+local function persist()
+    if not html5 then return end
+    local ok, err = pcall(html5.run, [[
+        if (typeof Module !== "undefined" && typeof Module.persistentSync === "function") {
+            Module.persistentSync()
+        }
+    ]])
+    if not ok then print("Could not request archive sync: " .. tostring(err)) end
+end
+
 local function offline()
     if html5 then
         -- sys.get_connectivity() always reports connected in the web engine.
-        local value = html5.run("typeof navigator !== 'undefined' && navigator.onLine === false")
-        return value == "true" or value == true
+        local ok, value = pcall(html5.run, "typeof navigator !== 'undefined' && navigator.onLine === false")
+        return ok and (value == "true" or value == true)
     end
     return sys.get_connectivity and sys.get_connectivity() == sys.NETWORK_DISCONNECTED
 end
@@ -63,7 +76,7 @@ end
 ---@param info table file_name, optional path_to_file and priority
 ---@param path string Local ZIP path
 ---@param done function
----@param options table|nil retries, active (check before retry), saved (after a new file)
+---@param options table|nil retries, active (check before each GET)
 function M.fetch(info, path, done, options)
     options = options or {}
     local retries = options.retries or #delays
@@ -92,7 +105,7 @@ function M.fetch(info, path, done, options)
             received = true
             local status = response.status or 0
             if (status == 200 or status == 304) and not response.error then
-                if status == 200 and options.saved then options.saved() end
+                if status == 200 then persist() end
                 M.mount(filename, response.path or path, info.priority, function(ok, reason)
                     if ok then return done(true) end
                     failed(reason, true, false)

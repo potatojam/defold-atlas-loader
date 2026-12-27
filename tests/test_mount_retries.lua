@@ -28,7 +28,10 @@ local function start()
     local loader = require "atlas_loader.mount_loader"
     loader.events.add(function(event, data)
         events[event] = (events[event] or 0) + 1
-        if event == loader.EVENTS.DATA_NOT_LOADED then assert(data.error ~= "nil") end
+        if event == loader.EVENTS.DATA_NOT_LOADED then
+            assert(data.error ~= "nil" and type(data.may_reconnect) == "boolean")
+            events.may_reconnect = data.may_reconnect
+        end
     end)
     return loader
 end
@@ -70,6 +73,7 @@ for _, status in ipairs({0, 408, 429, 500, 503}) do
     assert(#requests == 3 and not next(delays) and not loader.is_mount_processing("first"))
     assert(not loader.is_mount_processing("second") and not loader.is_mount_loaded("second"))
     assert(events.DATA_NOT_LOADED == 2 and events.LOAD_COMPLETE == 1)
+    assert(events.may_reconnect)
     loader.load(file)
     assert(loader.is_mount_processing("second"))
     respond(file.file_name, 200)
@@ -84,17 +88,21 @@ for _, status in ipairs({301, 400, 403, 404, 410}) do
     loader.load(file)
     respond(file.file_name, status, "unavailable")
     assert(#requests == 1 and not next(delays) and events.DATA_NOT_LOADED == 1 and events.LOAD_COMPLETE == 1)
+    assert(not events.may_reconnect)
 end
 
 local loader = start()
 loader.attempt_count = 0
 loader.load(file)
+local priority = loader.get_file_data(file.file_name).priority
 respond(file.file_name, 503)
 assert(not next(delays) and events.DATA_NOT_LOADED == 1)
 loader.load(file)
+assert(loader.get_file_data(file.file_name).priority == priority, "a retry must not move this ZIP above other packs")
 respond(file.file_name, 304)
 mount(file.file_name, false)
 assert(not loader.is_mount_loaded("first") and events.DATA_NOT_LOADED == 2)
+assert(not events.may_reconnect)
 loader.load(file)
 respond(file.file_name, 200)
 callbacks[file.file_name](nil, file.file_name, "", 0)
@@ -103,6 +111,20 @@ liveupdate.add_mount = function() return -1 end
 loader.load(file)
 respond(file.file_name, 200)
 assert(not loader.is_mount_processing("first") and events.DATA_NOT_LOADED == 4)
+
+loader = start()
+loader.attempt_count = 0
+loader.load({mount_key = "first", file_name = file.file_name, allow_old_mount = true})
+respond(file.file_name, 503)
+assert(loader.is_old_mount_available("first"))
+loader.load({mount_key = "other", file_name = "other.zip"})
+loader.load(file)
+assert(loader.get_file_data(file.file_name).priority < loader.get_file_data("other.zip").priority)
+respond(file.file_name, 200)
+mount(file.file_name, true)
+assert(not loader.is_old_mount_available("first") and events.LOAD_COMPLETE == 1)
+respond("other.zip", 404)
+assert(events.LOAD_COMPLETE == 2)
 
 loader = start()
 loader.load(file)
