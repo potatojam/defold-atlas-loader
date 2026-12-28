@@ -38,7 +38,6 @@ embedded_instances {
   "  id: \"collectionproxy\"\n"
   "  type: \"collectionproxy\"\n"
   "  data: \"collection: \\\"/example/external.collection\\\"\\n"
-  "exclude: true\\n"
   "\"\n"
   "}\n"
   ""

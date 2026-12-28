@@ -1,0 +1,13 @@
+output_directory: "build/packages"
+base_file_compression_preset: "LZ4 hc9"
+container_presets { name: "Zip" }
+file_compression_presets { name: "LZ4 hc9" }
+
+packages {
+  name: "mount_5"
+  container_preset: "Zip"
+  file_compression_preset: "LZ4 hc9"
+  rules { name: "External atlases" path: "/example/external[.]collection" no_match: ERROR }
+  rules { name: "Bundled download code" operation: REMOVE path: "/atlas_loader/(atlas_loader|mount_loader)[.]lua" no_match: ERROR }
+  rules { name: "Starter sprite material" operation: REMOVE path: "/builtins/materials/sprite[.]material" no_match: ERROR }
+}

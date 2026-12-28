@@ -10,7 +10,7 @@ local PROXY_ATLAS_NAME = hash("ext_collection_atlas")
 
 ---@type atlas_mount_info
 local MOUNT_INFO = {
-    file_name = "mount_4.zip",
+    file_name = "mount_5.zip",
     allow_old_mount = true,
     mount_key = MOUNT_KEY,
     priority = 10

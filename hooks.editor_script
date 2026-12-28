@@ -1,0 +1,31 @@
+local M = {}
+
+-- Editor web bundles and command-line bundles have separate output indices.
+-- Only install files from this successful build. Old ZIPs can remain on disk.
+function M.on_bundle_finished(opts)
+    local output = opts["output-directory"]
+    if not opts.success or not opts.platform or not opts.platform:match("%-web$") then return end
+    if not output or output:find("__htmlLaunchDir", 1, true) then return end
+    local manifest = editor.get("/game.project", "archive.manifest")
+    if not manifest or manifest == "" then return end
+
+    local app = output .. "/" .. editor.bundle.project_binary_name(editor.get("/game.project", "project.title"))
+    if not editor.external_file_attributes(app .. "/index.html").is_file then app = output end
+    if not editor.external_file_attributes(app .. "/archive").is_directory then return end -- Contentless
+    local index = assert(io.open("build/default_bundle/game.lupackages", "rb"))
+    local contents = index:read("*a")
+    index:close()
+    for name in contents:gmatch(" package:(%S+)") do
+        assert(name:match("^[%w][%w._-]*$"), "Unexpected archive name " .. name)
+        local file = "build/packages/" .. name .. ".zip"
+        assert(editor.external_file_attributes(file).is_file, "Missing " .. file)
+        local options = {reload_resources = false}
+        if editor.platform:match("win32$") then
+            editor.execute("xcopy", (file:gsub("/", "\\")), app:gsub("/", "\\") .. "\\", "/Y", "/Q", options)
+        else
+            editor.execute("cp", file, app, options)
+        end
+    end
+end
+
+return M

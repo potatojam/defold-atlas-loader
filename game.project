@@ -19,3 +19,5 @@ dependencies#0 = https://github.com/andsve/dirtylarry/archive/refs/heads/master.
 [library]
 include_dirs = atlas_loader
 
+[archive]
+manifest = /content.archivemanifest

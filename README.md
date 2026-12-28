@@ -3,6 +3,16 @@
 Add [Atlas Loader 1.4.0](https://github.com/potatojam/defold-atlas-loader/archive/refs/tags/1.4.0.zip)
 as a dependency in `game.project`, then fetch libraries in Defold.
 
+## Example web bundle
+
+The example uses a Defold [Archive Manifest](https://defold.com/manuals/archive-manifest/)
+to put the external collection in `mount_5.zip`. Select all packages for an HTML5
+bundle in the editor. The project hook copies the ZIP beside `index.html`.
+With Bob, add `--all-packages` to the web bundle command and copy the ZIP from
+`build/packages` beside `index.html`. Keep the package name in
+`content.archivemanifest` and the filename in `example/main.gui_script` in sync.
+The library still uses Defold's `liveupdate` API to mount downloads.
+
 ## Live Update downloads
 
 Use `require "atlas_loader.mount_loader"` for ordinary ZIP downloads.
